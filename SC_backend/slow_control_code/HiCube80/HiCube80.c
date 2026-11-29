@@ -46,26 +46,37 @@ int read_sensor(struct inst_struct *i_s, struct sensor_struct *s_s, double *val_
   char       cmd_string[64];
   char       ret_string[64];                      
 
-  if (strncmp(s_s->subtype, "actualspd", 9) == 0)  // Read out value for Actual Rotation Speed (rpm)
-    {
-      
-      sprintf(cmd_string, "0010039802=?115\r");
-      //sprintf(cmd_string, "0010030902=?107\r");
-      query_tcp(inst_dev, cmd_string, strlen(cmd_string), ret_string, sizeof(ret_string)/sizeof(char));
-      msleep(200);
-      query_tcp(inst_dev, cmd_string, strlen(cmd_string), ret_string, sizeof(ret_string)/sizeof(char));
+if (strncmp(s_s->subtype, "actualspd", 9) == 0)
+{
+    memset(ret_string, 0, sizeof(ret_string));
+    sprintf(cmd_string, "0010039802=?115\r");
+    query_tcp(inst_dev, cmd_string, strlen(cmd_string), ret_string, sizeof(ret_string) - 1);
+    ret_string[sizeof(ret_string) - 1] = '\0';
 
-      // output in 001030906000000000
-      int data_length = ret_string[9]-'0'; //C convert char to int
-      memmove(&ret_string[0], &ret_string[0]+10, sizeof(ret_string)-10);
-      memmove(&ret_string[0]+data_length, &ret_string[-1], sizeof(ret_string)-data_length); 
-
-      if(sscanf(ret_string, "%lf", val_out) != 1)
-	{
-	  fprintf(stderr, "Bad return string: \"%s\" in read rotation speed!\n", ret_string);
-	  return(1);
-	}	
+    /* Find the start of a valid reply for parameter 398 */
+    char *p = strstr(ret_string, "0011039806");
+    if (p == NULL || strlen(p) < 19) {
+        fprintf(stderr, "Bad return string: \"%s\" in read rotation speed!\n", ret_string);
+        return 1;
     }
+
+    /* Verify checksum over the first 16 characters */
+    int sum = 0;
+    for (int k = 0; k < 16; k++) sum += (unsigned char)p[k];
+    int cs = (p[16]-'0')*100 + (p[17]-'0')*10 + (p[18]-'0');
+    if (sum % 256 != cs) {
+        fprintf(stderr, "Checksum error in read rotation speed: \"%.19s\"\n", p);
+        return 1;
+    }
+
+    char data[7];
+    memcpy(data, p + 10, 6);
+    data[6] = '\0';
+    if (sscanf(data, "%lf", val_out) != 1) {
+        fprintf(stderr, "Bad data field: \"%s\"\n", data);
+        return 1;
+    }
+}
   
   else       // Print an error if invalid subtype is entered
     {
