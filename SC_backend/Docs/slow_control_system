@@ -99,7 +99,7 @@ Set permissions so that jpgraph_cache can be written to by whatever user your
 web server uses for php code.  (a+rw is probably safe here, but only this
 directory). 
 
-Copy slow_control_db_conf.ini to /etc and edit the control_user_password and
+Copy slow_control_db_conf.ini to /etc and edit the password (CHANGE_ME) and
 port number.
 
 Go to your web server directory, and in SC_web copy
