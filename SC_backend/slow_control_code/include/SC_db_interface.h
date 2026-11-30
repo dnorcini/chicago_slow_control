@@ -21,7 +21,9 @@
 #include "SC_aux_fns.h"
 
 char db_conf_file[1024]; 
+#ifndef DEF_DB_CONF_FILE   // test builds override this with -DDEF_DB_CONF_FILE=...
 #define DEF_DB_CONF_FILE "/etc/slow_control_db_conf.ini"
+#endif
 
 static char *opt_host_name __attribute__ ((unused)) = NULL;      /* server host (default=localhost) */
 static char *opt_user_name __attribute__ ((unused)) = NULL;      /* username (default=login name) */

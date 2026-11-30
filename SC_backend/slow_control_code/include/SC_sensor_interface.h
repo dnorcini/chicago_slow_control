@@ -20,7 +20,9 @@
 
 //  This is where we put the fast aquire data for local display
 //  Ensure that NUM_TEMP_VALS is less than NUM_SAVED_VALS
+#ifndef TEMP_DATA_DIR   // test builds override this with -DTEMP_DATA_DIR=...
 #define TEMP_DATA_DIR "/dev/shm/SC_data/"
+#endif
 #define NUM_TEMP_VALS 4
 
 //  Data types:
