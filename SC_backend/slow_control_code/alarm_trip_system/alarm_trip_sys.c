@@ -66,8 +66,13 @@ int check_for_trip_condition (struct sensor_struct *s_s)
   int       tripped = 0;
   struct sys_message_struct  this_sys_message_struc;
 
-  read_mysql_sensor_data(s_s->name, &cur_time, &value, &rate);
-   
+  // No latest value (DB hiccup, or an empty/missing sc_sens_ table) -> skip
+  // this sensor for this cycle; never compare a default 0. This is NOT
+  // counted as a failure of the whole check: otherwise one unreadable sensor
+  // would make main() retry and finally restart alarm_trip_sys in a loop.
+  if (read_mysql_sensor_data(s_s->name, &cur_time, &value, &rate) != 0)
+    return(0);
+
   if ((s_s->al_arm_val_low) && (value < s_s->al_set_val_low))
     tripped = 1;
   if ((s_s->al_arm_val_high) && (value > s_s->al_set_val_high))
@@ -125,45 +130,144 @@ int check_for_trip_condition (struct sensor_struct *s_s)
 }
 
 
+/*
+ * 2026-11 (LBC): check_sensors rewritten.
+ * The old version read each field of each sensor with a separate query into
+ * ONE shared struct. When one of those queries failed (e.g. "Too many
+ * connections"), that field kept the PREVIOUS sensor's value, so alarms
+ * compared one sensor's value with another sensor's limits and units.
+ * Now all armed sensors are read in ONE query: every sensor's name,
+ * description, units and limits come from the same row, or the whole check
+ * is skipped for this cycle.
+ */
+
+#define MAX_ARMED 256
+
+void print_my_error(MYSQL *c, char *message);     // in SC_db_interface.c
+
+static MYSQL *at_db_open(void)
+{
+  MYSQL *c = mysql_init(NULL);
+  if (c == NULL)
+    return(NULL);
+  if (mysql_options(c, MYSQL_READ_DEFAULT_FILE, db_conf_file) != 0 ||
+      mysql_real_connect(c, opt_host_name, opt_user_name, opt_password,
+			 opt_db_name, opt_port_num, opt_socket_name, opt_flags) == NULL)
+    {
+      print_my_error(c, "alarm_trip_sys: cannot connect to database");
+      mysql_close(c);
+      return(NULL);
+    }
+  return(c);
+}
+
+static void copy_field(char *dst, size_t size, const char *src)
+{
+  snprintf(dst, size, "%s", src != NULL ? src : "");
+}
+
 int check_sensors (void)
 {
   ///  Loops over all the sensors that have armed alarms and then calls "check_for_trip_condition"
   ///  to see if any are out of range.
-  char                  query_strng[1024];  
-  char                  res_strng[1024];
-  char                  sensor_name[16];
-  struct sensor_struct  s_s;
-  int                   num_rows = 0;
-  int                   num_cols = 0;
-  int                   my_errors = 0;
-  int                   i; 
+  MYSQL                 *c;
+  MYSQL_RES             *res;
+  MYSQL_ROW              row;
+  struct sensor_struct  *armed;
+  char                 (*to_clear)[32];
+  int                    n_armed = 0;
+  int                    n_clear = 0;
+  int                    my_errors = 0;
+  int                    i;
 
-  sprintf(query_strng, 
-	  "SELECT `name` FROM `sc_sensors` WHERE `hide_sensor` = 0 AND (`al_arm_val_low` = 1 OR `al_arm_val_high` = 1 OR `al_arm_rate_low` = 1 OR `al_arm_rate_high` = 1)");
-  my_errors += process_statement(query_strng, res_strng, &num_rows, &num_cols);
-    
-  for (i=0; i < num_rows; i++)
+  armed = calloc(MAX_ARMED, sizeof(struct sensor_struct));
+  to_clear = calloc(MAX_ARMED, sizeof(*to_clear));
+  if (armed == NULL || to_clear == NULL)
     {
-      get_element(sensor_name, res_strng, num_rows, num_cols, i, 0);
-      my_errors += read_mysql_sensor_struct(&s_s, sensor_name);
-      my_errors += check_for_trip_condition(&s_s);
+      free(armed);
+      free(to_clear);
+      return(1);
     }
-    
+  if ((c = at_db_open()) == NULL)
+    {
+      free(armed);
+      free(to_clear);
+      return(1);
+    }
+
+  // All armed sensors, all fields, in one query.
+  if (mysql_query(c, "SELECT `name`, `description`, `type`, `units`, "
+		  "`al_set_val_low`, `al_set_val_high`, `al_set_rate_low`, `al_set_rate_high`, "
+		  "`al_arm_val_low`, `al_arm_val_high`, `al_arm_rate_low`, `al_arm_rate_high`, "
+		  "`alarm_tripped`, `grace`, `last_trip` "
+		  "FROM `sc_sensors` WHERE `hide_sensor` = 0 AND "
+		  "(`al_arm_val_low` = 1 OR `al_arm_val_high` = 1 OR `al_arm_rate_low` = 1 OR `al_arm_rate_high` = 1)") != 0 ||
+      (res = mysql_store_result(c)) == NULL)
+    {
+      print_my_error(c, "alarm_trip_sys: cannot read armed sensors");
+      mysql_close(c);
+      free(armed);
+      free(to_clear);
+      return(1);
+    }
+  while ((row = mysql_fetch_row(res)) != NULL && n_armed < MAX_ARMED)
+    {
+      struct sensor_struct *s = &armed[n_armed];      // zeroed by calloc
+      if (row[0] == NULL || row[0][0] == 0)
+	continue;
+      for (i = 4; i <= 14; i++)
+	if (row[i] == NULL)
+	  break;
+      if (i <= 14)
+	continue;                                     // incomplete row: skip it
+      copy_field(s->name, sizeof(s->name), row[0]);
+      copy_field(s->description, sizeof(s->description), row[1]);
+      copy_field(s->type, sizeof(s->type), row[2]);
+      copy_field(s->units, sizeof(s->units), row[3]);
+      s->al_set_val_low   = atof(row[4]);
+      s->al_set_val_high  = atof(row[5]);
+      s->al_set_rate_low  = atof(row[6]);
+      s->al_set_rate_high = atof(row[7]);
+      s->al_arm_val_low   = atoi(row[8]);
+      s->al_arm_val_high  = atoi(row[9]);
+      s->al_arm_rate_low  = atoi(row[10]);
+      s->al_arm_rate_high = atoi(row[11]);
+      s->alarm_tripped    = atoi(row[12]);
+      s->grace            = atoi(row[13]);
+      s->last_trip        = atoi(row[14]);
+      n_armed++;
+    }
+  mysql_free_result(res);
+
   ///////////////////////////////////////////////////////////////
-  ///
-  ///   Turn off any tripped alarms where they are _not_ armed
-  ///
-  ////////////////////////////////////////////////////////////////
-
-  sprintf(query_strng, 
-	  "SELECT `name` FROM `sc_sensors` WHERE `alarm_tripped` = 1 AND `al_arm_val_low` = 0 AND `al_arm_val_high` = 0  AND `al_arm_rate_low` = 0 AND `al_arm_rate_high` = 0");
-  my_errors += process_statement (query_strng, res_strng, &num_rows, &num_cols);
-  for (i=0; i < num_rows; i++)
+  ///   Tripped alarms that are _not_ armed (to be turned off)
+  ///////////////////////////////////////////////////////////////
+  if (mysql_query(c, "SELECT `name` FROM `sc_sensors` WHERE `alarm_tripped` = 1 AND `al_arm_val_low` = 0 "
+		  "AND `al_arm_val_high` = 0 AND `al_arm_rate_low` = 0 AND `al_arm_rate_high` = 0") != 0 ||
+      (res = mysql_store_result(c)) == NULL)
     {
-      my_errors += get_element(sensor_name, res_strng, num_rows, num_cols, i, 0);
-      my_errors += alarm_tripped(sensor_name, 0);
+      print_my_error(c, "alarm_trip_sys: cannot read tripped sensors");
+      my_errors++;
     }
+  else
+    {
+      while ((row = mysql_fetch_row(res)) != NULL && n_clear < MAX_ARMED)
+	if (row[0] != NULL && row[0][0] != 0)
+	  copy_field(to_clear[n_clear++], sizeof(to_clear[0]), row[0]);
+      mysql_free_result(res);
+    }
+  mysql_close(c);
 
+  // Each sensor is checked against its OWN limits; a sensor whose latest
+  // value can't be read is skipped this cycle (next check in 10 s).
+  for (i = 0; i < n_armed; i++)
+    my_errors += check_for_trip_condition(&armed[i]);
+
+  for (i = 0; i < n_clear; i++)
+    my_errors += alarm_tripped(to_clear[i], 0);
+
+  free(armed);
+  free(to_clear);
   return(my_errors);
 }
 

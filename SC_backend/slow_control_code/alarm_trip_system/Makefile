@@ -3,7 +3,7 @@ CC = gcc -O3
 
 CFLAGS = `mysql_config --cflags` -I../include
 
-LDFLAGS =  -L../lib -lslow_control
+LDFLAGS =  -L../lib -lslow_control `mysql_config --libs`
 
 PROGS = alarm_trip_sys
 
