@@ -1,0 +1,142 @@
+{
+  "_help": [
+    "Layout for slow_control_overview.php. The page reads this file on every load; edit freely.",
+    "panels: one card each, placed left to right, then top to bottom. 'sensors': exactly the sensors shown, in this order (filled top to bottom, column by column).",
+    "columns (optional, per panel): 1 or 2. Default: 2 if the panel has more than 6 sensors, else 1.",
+    "A sensor not listed here is not shown. A sensor hidden in Sensor Config (hide_sensor=1) is never shown, even if listed.",
+    "A listed name that is not in the database at all (e.g. a sensor not implemented yet) shows as a gray 'not implemented' placeholder.",
+    "show_unlisted (optional, default false): if true, visible non-settable sensors missing from this file are added",
+    "(sorted by name) to the end of the band whose title matches their sensor type, or to an 'Other' band.",
+    "labels: optional display names; sensors not in labels show their description from the database.",
+    "stale_seconds: a value older than this is shown in yellow."
+  ],
+  "stale_seconds": 600,
+  "panels": [
+    {
+      "title": "Temperature",
+      "sensors": [
+        "Temp_A",
+        "Temp_B",
+        "Temp_C",
+        "Temp_D",
+        "Heater_A",
+        "Heater_B",
+        "Ramprate_A",
+        "Ramprate_B",
+        "Setpoint_A",
+        "Setpoint_B"
+      ]
+    },
+    {
+      "title": "Pressure",
+      "sensors": [
+        "Neo_DrvPower",
+        "Neo_Rt_Spd",
+        "Pressure_Edge",
+        "Pressure_Gauge_1",
+        "PS_Curr_2",
+        "PS_Curr_3",
+        "PS_Vol_2",
+        "PS_Vol_3",
+        "SP1",
+        "SP1_state"
+      ]
+    },
+    {
+      "title": "CryoCooler",
+      "sensors": [
+        "ADAM_DI_0",
+        "ADAM_DI_1",
+        "ADAM_DI_2",
+        "ADAM_DI_3",
+        "ADAM_RL_0",
+        "ADAM_RL_1",
+        "Cryo_FRate_Water",
+        "Cryo_Temp_Water"
+      ]
+    },
+    {
+      "title": "Environment",
+      "sensors": [
+        "Cleanroom_RH",
+        "Cleanroom_Temp",
+        "LN2_level"
+      ]
+    },
+    {
+      "title": "VMECrate",
+      "sensors": [
+        "VME_DOWN_C0",
+        "VME_DOWN_C1",
+        "VME_DOWN_C3",
+        "VME_DOWN_C5",
+        "VME_DOWN_Fan",
+        "VME_DOWN_V0",
+        "VME_DOWN_V1",
+        "VME_DOWN_V3",
+        "VME_DOWN_V5",
+        "VME_UP_C0",
+        "VME_UP_C1",
+        "VME_UP_C3",
+        "VME_UP_C5",
+        "VME_UP_Fan",
+        "VME_UP_V0",
+        "VME_UP_V1",
+        "VME_UP_V3",
+        "VME_UP_V5"
+      ]
+    },
+    {
+      "title": "PowerSupply",
+      "sensors": [
+        "PDU_power",
+        "PDU_power2",
+        "UPS_Battery",
+        "UPS_Battery_SC",
+        "UPS_Power_O",
+        "UPS_Power_SC",
+        "UPS_Runtime",
+        "UPS_Runtime_SC"
+      ]
+    },
+    {
+      "title": "PDU",
+      "sensors": [
+        "PDU2_Status",
+        "PDU3_Status",
+        "PDU4_Status",
+        "PDU8_Status",
+        "PDUc_Status",
+        "PDUd_Status",
+        "PDUe_Status"
+      ]
+    },
+    {
+      "title": "Sys",
+      "sensors": [
+        "dsk_root",
+        "dsk_shm"
+      ]
+    }
+  ],
+  "labels": {
+    "VME_UP_V0": "VME UP u0 voltage (5V)",
+    "VME_UP_C0": "VME UP u0 current",
+    "VME_UP_V1": "VME UP u1 voltage (12V)",
+    "VME_UP_C1": "VME UP u1 current",
+    "VME_UP_V3": "VME UP u3 voltage (3.3V)",
+    "VME_UP_C3": "VME UP u3 current",
+    "VME_UP_V5": "VME UP u5 voltage (12V)",
+    "VME_UP_C5": "VME UP u5 current",
+    "VME_UP_Fan": "VME UP fan air temperature",
+    "VME_DOWN_V0": "VME DOWN u0 voltage (5V)",
+    "VME_DOWN_C0": "VME DOWN u0 current",
+    "VME_DOWN_V1": "VME DOWN u1 voltage (12V)",
+    "VME_DOWN_C1": "VME DOWN u1 current",
+    "VME_DOWN_V3": "VME DOWN u3 voltage (3.3V)",
+    "VME_DOWN_C3": "VME DOWN u3 current",
+    "VME_DOWN_V5": "VME DOWN u5 voltage (12V)",
+    "VME_DOWN_C5": "VME DOWN u5 current",
+    "VME_DOWN_Fan": "VME DOWN fan air temperature"
+  }
+}

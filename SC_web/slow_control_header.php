@@ -66,6 +66,7 @@ if (!($never_ref || $auto_ref)) {
 echo('</FORM>');
 
 //////////////// Navigation tabs (always show; highlight current instead of hiding)
+nav_link("Overview", "slow_control_overview.php",  "basic");
 nav_link("Plots",   "slow_control_plots.php",      "basic");
 nav_link("MPlot",   "slow_control_multiplot.php",  "full");
 // nav_link("Scatter", "slow_control_scatter.php",    "full");
