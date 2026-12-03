@@ -2,7 +2,6 @@
 modbus-enabled temperature and humidity sensors  */
 /* and putting said readings into mysql database */
 /**********************/
-/* adapted MBus_WTH_LCD_ETH for APC UPS for Modbus/TPC*/
 /* D. Venegas-Vargas, JHU, 2025*/
 /* Cinyu Zhu, JHU, 2025*/
 

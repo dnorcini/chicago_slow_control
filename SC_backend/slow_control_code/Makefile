@@ -10,7 +10,8 @@ SUBDIRS = lib \
 	disk_free \
 	CryoTelGT_AVC \
 	CTC100 \
-	HiCube80 \
+	HiCube_Neo \
+	INFICON \
 	KeysightE36312A \
 	LS218 \
 	LS321_eth \

@@ -1,4 +1,5 @@
 /* Program for reading the C-Stic control module at the Apollo LN2 dewar*/
+/* Uses ADAM6017 as the analog-ethernet convertor*/
 /**********************/
 /* Cinyu Zhu, Hopkins, October 2026*/
 
