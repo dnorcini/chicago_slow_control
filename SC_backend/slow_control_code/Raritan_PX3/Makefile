@@ -9,7 +9,7 @@ PROGS = Raritan_PX3
 
 all: $(PROGS) 
 
-APC3000: $(PROGS).o
+Raritan_PX3: $(PROGS).o
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $@.o $(LIBS)
 	rm -f $@.o
 

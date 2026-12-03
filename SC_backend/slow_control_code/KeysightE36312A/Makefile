@@ -9,7 +9,7 @@ PROGS = KeysightE36312A
 
 all: $(PROGS) 
 
-AgilentE3646: $(PROGS).o
+KeysightE36312A: $(PROGS).o
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $@.o $(LIBS)
 	rm -f $@.o
 

@@ -9,7 +9,7 @@ PROGS = APOLLO
 
 all: $(PROGS) 
 
-KeysightE36312A: $(PROGS).o
+APOLLO: $(PROGS).o
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $@.o $(LIBS)
 	rm -f $@.o
 
