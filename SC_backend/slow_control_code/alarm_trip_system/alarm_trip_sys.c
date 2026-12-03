@@ -86,7 +86,7 @@ int check_for_trip_condition (struct sensor_struct *s_s)
 	  sprintf(query_strng, "UPDATE `sc_sensors` SET `last_trip` = %d WHERE `name` = \"%s\" ", s_s->last_trip, s_s->name);
 	  ret_val += process_statement (query_strng, NULL, &num_rows, &num_cols);
 	}
-      if (time(NULL) - s_s->grace > s_s->last_trip)
+      if (time(NULL) - s_s->grace >= s_s->last_trip)
 	{
 	  ret_val += alarm_tripped (s_s->name, 1);
 	  

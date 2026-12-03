@@ -150,7 +150,7 @@ if (isset($_POST['sens_grace']))
     $old_grace = $sensor_grace[$_POST['sens_name']];
     if ($old_grace != $_POST['sens_grace'])
       {
-	if ($_POST['sens_grace'] > 0)
+	if ($_POST['sens_grace'] >= 0)
 	  {	
 	    $query = "UPDATE `sc_sensors` SET `grace` = \"".$_POST['sens_grace']."\" WHERE `name` = \"".$_POST['sens_name']."\"";
 	    $result = mysql_query($query);
