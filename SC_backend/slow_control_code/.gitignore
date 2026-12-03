@@ -1,0 +1,22 @@
+# Compiled instrument daemons: each Dir/ holds an extensionless binary
+# (e.g. APOLLO/APOLLO, LS336_eth/LS336). Ignore every extensionless file
+# one level down, except Makefiles and subdirectories.
+/*/*
+!/*/*.*
+!/*/Makefile
+!/*/*/
+
+# The negation above re-includes dotted files, so re-ignore build/editor
+# artefacts that the top-level .gitignore already covers.
+*.o
+*.d
+*.a
+*.so
+*.so.*
+*.log
+*.out
+*~
+*#
+
+# Local reference image; the folder rule above would otherwise re-include it.
+/LS336_eth/Lakeshore wiring scheme - air side.jpg
