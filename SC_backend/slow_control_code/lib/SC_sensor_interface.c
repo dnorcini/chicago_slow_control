@@ -618,6 +618,13 @@ int generate_sensor_structs(struct inst_struct *i_s, struct sensor_struct **s_s_
 	get_element(sensor_name, res_strng, num_rows, num_cols, i, 0);
 	my_errors += read_mysql_sensor_struct(&sensors_array[i], sensor_name);
 	init_sensor_struct(&sensors_array[i]);
+
+	// Discrete sensors (0/1, enumerated states) must not be averaged, or a state change
+	// inside one update period gets stored as a fraction (e.g. 0.94).  Sensors with
+	// units = "discrete" (see add_instrument.md) are read once per update period and
+	// the raw value inserted instead.
+	if (strcasecmp(sensors_array[i].units, "discrete") == 0)
+	    sensors_array[i].data_type = DONT_AVERAGE_DATA;
     }
     *s_s_a = &sensors_array[0];
     
