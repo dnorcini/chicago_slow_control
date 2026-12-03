@@ -139,18 +139,19 @@ int check_for_alerts(time_t *last_check_time, struct inst_struct *i_s)
 	    strcat(message, " ** \n");
 	  }
 
-	read_mysql_global_var(&global_alarm_struct, global_alarm_struct_name);
+	// Raise the alarm with a targeted UPDATE so other columns (e.g. string4,
+	// the last acknowledging user) are not rewritten from a stale read.
+	sprintf(query_strng, "UPDATE `globals` SET `int1`=1, `int2`=0, `int4`=0 WHERE `name` = \"%s\"",
+		global_alarm_struct_name);
+	ret_val += write_to_mysql(query_strng);
 	global_alarm_struct.int1 = 1;
-	global_alarm_struct.int2 = 0;
-	global_alarm_struct.int4 = 0;
-	ret_val += set_mysql_global_var(&global_alarm_struct);	
 
 	while (global_alarm_struct.int1)
 	{
 	    // deal with globals to see where we are in the alert escalation scheme 
 	    // all of global_alarm_struct.int* should be 0 if no alarm has been sent out yet.
 	    read_mysql_global_var(&global_alarm_struct, global_alarm_struct_name);
-	    if (time(NULL) > global_alarm_struct.int2 + escalation_time)
+	    if (global_alarm_struct.int1 && (time(NULL) > global_alarm_struct.int2 + escalation_time))
 	    {
 		if (global_alarm_struct.int4 > 0)
 		{
@@ -166,9 +167,14 @@ int check_for_alerts(time_t *last_check_time, struct inst_struct *i_s)
 		else
 		    ret_val += all_users(message);
 
+		// Only bump the escalation counters, and only if the alarm is still on.
+		// Never write int1 here: an acknowledgement made while the alerts
+		// were being sent must not be overwritten.
 		global_alarm_struct.int2 = time(NULL);
 		global_alarm_struct.int4++;
-		ret_val += set_mysql_global_var(&global_alarm_struct);	
+		sprintf(query_strng, "UPDATE `globals` SET `int2`=%ld, `int4`=`int4`+1 WHERE `name` = \"%s\" AND `int1`=1",
+			(long)global_alarm_struct.int2, global_alarm_struct_name);
+		ret_val += write_to_mysql(query_strng);
 	    }
 	    sleep(5);
 	    mysql_inst_run_status(i_s);
