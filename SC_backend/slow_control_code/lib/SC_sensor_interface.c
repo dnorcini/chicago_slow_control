@@ -7,6 +7,119 @@
 #include "SC_sensor_interface.h"
 #include "SC_aux_fns.h"
 
+/* ---- read-failure bookkeeping ----------------------------------------------
+ * A sensor that cannot be read is reported once ("could not be read") and
+ * once more when it recovers ("can be read again"), instead of on every loop
+ * pass.  While it is failing it is retried with fewer retries and a growing
+ * pause (update_period, doubling, capped).
+ * The state lives here, not in struct sensor_struct, so the struct layout,
+ * the .sens cache files and the daemon binaries stay unchanged.
+ * One daemon = one process = one table, indexed like s_s_a[i] in sensor_loop().
+ */
+#define READ_FAIL_REMIND_PERIOD  0     /* s between "still unreadable" lines; 0 = never */
+#define READ_FAIL_RETRIES_DOWN   1     /* retries per attempt once a sensor is failing  */
+#define READ_FAIL_MAX_BACKOFF    300   /* s, longest pause between attempts             */
+#define MAX_TRACKED_SENSORS      256
+
+struct read_fail_state {
+  long   fails;        /* consecutive failed attempts (after retries) */
+  time_t since;        /* time of the first failure                   */
+  time_t last_report;  /* time of the last message written            */
+  time_t next_try;     /* do not try again before this time           */
+};
+static struct read_fail_state rf_state[MAX_TRACKED_SENSORS];
+
+static void log_read_msg(struct sensor_struct *s_s, const char *text)
+{
+  struct sys_message_struct m;
+  sprintf(m.ip_address, " ");
+  sprintf(m.subsys, "%s", s_s->type);
+  snprintf(m.msgs, sizeof(m.msgs), "%s", text);
+  sprintf(m.type, "Error");
+  m.is_error = 0;
+  insert_mysql_system_message(&m);
+}
+
+/* number of retries to use for sensor i */
+static int read_retries(int i, int normal_retries)
+{
+  if (i >= 0 && i < MAX_TRACKED_SENSORS && rf_state[i].fails > 0)
+    return(READ_FAIL_RETRIES_DOWN);
+  return(normal_retries);
+}
+
+/* true while a failing sensor should be skipped this pass */
+static int read_backing_off(int i)
+{
+  return(i >= 0 && i < MAX_TRACKED_SENSORS &&
+	 rf_state[i].fails > 0 && time(NULL) < rf_state[i].next_try);
+}
+
+/* call when read_sensor() still fails after the retries */
+static void read_failed(int i, struct sensor_struct *s_s)
+{
+  struct read_fail_state *f;
+  time_t now = time(NULL);
+  char   buf[256], since[32];
+  long   wait, period;
+
+  if (i < 0 || i >= MAX_TRACKED_SENSORS)  /* untracked: old behaviour, log every time */
+    {
+      snprintf(buf, sizeof(buf), "Sensor %s could not be read.", s_s->name);
+      log_read_msg(s_s, buf);
+      return;
+    }
+  f = &rf_state[i];
+
+  if (f->fails == 0)
+    {
+      f->since = now;
+      f->last_report = now;
+      snprintf(buf, sizeof(buf), "Sensor %s could not be read.", s_s->name);
+      log_read_msg(s_s, buf);
+    }
+  else if (READ_FAIL_REMIND_PERIOD > 0 && now - f->last_report >= READ_FAIL_REMIND_PERIOD)
+    {
+      strftime(since, sizeof(since), "%Y-%m-%d %H:%M", localtime(&f->since));
+      snprintf(buf, sizeof(buf), "Sensor %s still unreadable: %ld failed attempts since %s.",
+	       s_s->name, f->fails + 1, since);
+      log_read_msg(s_s, buf);
+      f->last_report = now;
+    }
+  f->fails++;
+
+  /* pause: update_period, doubling each failure, capped; never shorter than update_period */
+  period = (s_s->update_period > 0) ? s_s->update_period : 10;
+  wait = period;
+  if (f->fails > 1)
+    wait = (f->fails < 16) ? period << (f->fails - 1) : READ_FAIL_MAX_BACKOFF;
+  if (wait > READ_FAIL_MAX_BACKOFF)
+    wait = READ_FAIL_MAX_BACKOFF;
+  if (wait < period)
+    wait = period;
+  f->next_try = now + wait;
+  s_s->next_update_time = f->next_try;   /* the non-scalar branches are gated on this */
+}
+
+/* call after a successful read */
+static void read_ok(int i, struct sensor_struct *s_s)
+{
+  struct read_fail_state *f;
+  char   buf[256], since[32];
+
+  if (i < 0 || i >= MAX_TRACKED_SENSORS)
+    return;
+  f = &rf_state[i];
+  if (f->fails > 0)
+    {
+      strftime(since, sizeof(since), "%Y-%m-%d %H:%M", localtime(&f->since));
+      snprintf(buf, sizeof(buf), "Sensor %s can be read again (unreadable since %s, %ld failed attempts).",
+	       s_s->name, since, f->fails);
+      log_read_msg(s_s, buf);
+    }
+  memset(f, 0, sizeof(*f));
+}
+
 
 int inc_index(int idx)
 {
@@ -310,6 +423,8 @@ void sensor_loop(struct inst_struct *i_s, struct sensor_struct *s_s_a)
   double rate_place_holder;
   int max_retries = 5;
   int sens_errors = 0;
+  int n_tried = 0;         // sensors that were not skipped because of read back-off
+  int n_backing_off = 0;   // sensors skipped because they are failing and not due yet
   
   for(i=0; i < i_s->num_active_sensors; i++)
     {
@@ -361,25 +476,26 @@ void sensor_loop(struct inst_struct *i_s, struct sensor_struct *s_s_a)
 	  ////////////////////////////////////////////////////////////// read data and insert into db
 	  else if (this_sensor_struc->data_type == SCALAR_DATA)            
 	    {
+	      if (read_backing_off(i))   // failing and not due yet: skip this pass
+		{
+		  n_backing_off++;
+		  msleep(100);
+		  continue;
+		}
 	      j = 0;
 	      while ( (sens_errors = read_sensor(i_s, this_sensor_struc, &sensor_value)) != 0 )
 		{
 		  j++;
-		  if (j > max_retries)
+		  if (j > read_retries(i, max_retries))
 		    {
-		      sprintf(this_sys_message_struc.ip_address, " ");
-		      sprintf(this_sys_message_struc.subsys, "%s", this_sensor_struc->type);
-		      sprintf(this_sys_message_struc.msgs, "Sensor %s could not be read.", 
-			      this_sensor_struc->name);
-		      sprintf(this_sys_message_struc.type, "Error");
-		      this_sys_message_struc.is_error = 0;
-		      insert_mysql_system_message(&this_sys_message_struc);	
+		      read_failed(i, this_sensor_struc);
 		      break;
 		    }
 		  msleep(2000);
 		}
 	      if (sens_errors == 0)
 		{
+		  read_ok(i, this_sensor_struc);
 		  add_val_sensor_struct(this_sensor_struc, time(NULL), sensor_value);
 		  write_temporary_sensor_data(this_sensor_struc);
 		  if (this_sensor_struc->next_update_time <= time(NULL))
@@ -403,21 +519,16 @@ void sensor_loop(struct inst_struct *i_s, struct sensor_struct *s_s_a)
 		  while ( (sens_errors = read_sensor(i_s, this_sensor_struc, &sensor_value)) != 0 )
 		    {
 		      j++;
-		      if (j > max_retries)
+		      if (j > read_retries(i, max_retries))
 			{
-			  sprintf(this_sys_message_struc.ip_address, " ");
-			  sprintf(this_sys_message_struc.subsys, "%s", this_sensor_struc->type);
-			  sprintf(this_sys_message_struc.msgs, "Sensor %s could not be read.", 
-				  this_sensor_struc->name);
-			  sprintf(this_sys_message_struc.type, "Error");
-			  this_sys_message_struc.is_error = 0;
-			  insert_mysql_system_message(&this_sys_message_struc);	
+			  read_failed(i, this_sensor_struc);
 			  break;
 			}
 		      msleep(1000);
 		    }
 		  if (sens_errors == 0)
 		    {
+		      read_ok(i, this_sensor_struc);
 		      add_val_sensor_struct(this_sensor_struc, time(NULL), sensor_value);
 		      write_temporary_sensor_data(this_sensor_struc);
 		      diff_vals_sensor_struct(this_sensor_struc, 0, 0);
@@ -438,21 +549,16 @@ void sensor_loop(struct inst_struct *i_s, struct sensor_struct *s_s_a)
 		  while ((sens_errors = read_sensor(i_s, this_sensor_struc, &sensor_value)) != 0)
 		    {
 		      j++;
-		      if (j > max_retries)
+		      if (j > read_retries(i, max_retries))
 			{
-			  sprintf(this_sys_message_struc.ip_address, " ");
-			  sprintf(this_sys_message_struc.subsys, "%s", this_sensor_struc->type);
-			  sprintf(this_sys_message_struc.msgs, "Sensor %s could not be read.", 
-				  this_sensor_struc->name);
-			  sprintf(this_sys_message_struc.type, "Error");
-			  this_sys_message_struc.is_error = 0;
-			  insert_mysql_system_message(&this_sys_message_struc);	
+			  read_failed(i, this_sensor_struc);
 			  break;
 			}
 		      msleep(500);
 		    }
 		  if (sens_errors == 0)
 		    {
+		      read_ok(i, this_sensor_struc);
 		      add_val_sensor_struct(this_sensor_struc, time(NULL), sensor_value);
 		      write_temporary_sensor_data(this_sensor_struc);
 		      avg_vals_sensor_struct(this_sensor_struc, NUM_DISC_HIGH, NUM_DISC_LOW);
@@ -473,21 +579,16 @@ void sensor_loop(struct inst_struct *i_s, struct sensor_struct *s_s_a)
 		  while ((sens_errors = read_sensor(i_s, this_sensor_struc, &sensor_value)) != 0)
 		    {
 		      j++;
-		      if (j > max_retries)
+		      if (j > read_retries(i, max_retries))
 			{
-			  sprintf(this_sys_message_struc.ip_address, " ");
-			  sprintf(this_sys_message_struc.subsys, "%s", this_sensor_struc->type);
-			  sprintf(this_sys_message_struc.msgs, "Sensor %s could not be read.", 
-				  this_sensor_struc->name);
-			  sprintf(this_sys_message_struc.type, "Error");
-			  this_sys_message_struc.is_error = 0;
-			  insert_mysql_system_message(&this_sys_message_struc);	
+			  read_failed(i, this_sensor_struc);
 			  break;
 			}
 		      msleep(500);
 		    }
 		  if (sens_errors == 0)
 		    {
+		      read_ok(i, this_sensor_struc);
 		      //add_val_sensor_struct(this_sensor_struc, time(NULL), sensor_value);
 		      //write_temporary_sensor_data(this_sensor_struc);
 		      //avg_vals_sensor_struct(this_sensor_struc, NUM_DISC_HIGH, NUM_DISC_LOW);
@@ -500,9 +601,13 @@ void sensor_loop(struct inst_struct *i_s, struct sensor_struct *s_s_a)
 	      msleep(500);
 	    }
 	  
+	  n_tried++;
 	}
       msleep(100);
     }
+  // every sensor is failing and waiting for its back-off: don't spin the main loop
+  if (n_backing_off > 0 && n_tried == 0)
+    msleep(1000);
 }
 
 int update_sensor_units(struct sensor_struct *s_s)
