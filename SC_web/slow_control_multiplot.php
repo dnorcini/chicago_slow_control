@@ -91,7 +91,7 @@ if (empty($_SESSION['single_view_x_size']))
 $num_plot_points = (int)($_SESSION['single_view_x_size']/2);
 
 $need_roller = 1;
-include("aux/choose_types.php");    // sets session variable $choose_type from the check boxes.
+include("aux/choose_types.php");    // sets session variable $choose_type from the type tabs.
 
 ///  Define max and min times for display by finding the very first and very
 ///  last entry in the database.  These are stored as session variables

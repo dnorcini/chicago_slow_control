@@ -53,7 +53,7 @@ if (isset($_POST['action']) && $_POST['action'] === 'confirm' && isset($_POST['s
 
 include("aux/new_set_val.php");     // do insert of new value if requested
 ///  The idea here is to create a list of unique sensor types from all the available sensors.
-include("aux/choose_types.php");    // sets session variable $choose_type from the check boxes.
+include("aux/choose_types.php");    // sets session variable $choose_type from the type tabs.
 ///  Read the last values from the database and save them to an array $sensor_values
 include("aux/get_sensor_vals.php");
 mysql_close($connection);

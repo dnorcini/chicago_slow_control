@@ -51,7 +51,7 @@ if (empty($_SESSION['s_rerange']))
 
 ///  The idea here is to create a list of unique sensor types from all the available sensors.
 ///  This allows us to just view one type at a time on the screen.
-include("aux/choose_types.php");    // sets session variable $choose_type from the check boxes.
+include("aux/choose_types.php");    // sets session variable $choose_type from the type tabs.
 
 if (!(empty($_POST['go_msg_time'])))
 {
